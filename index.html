@@ -60,6 +60,7 @@ th{color:var(--mute);font-weight:400}
   <h2>燈號 <span id="podCount" style="color:var(--mute);font-weight:400;font-size:13px"></span></h2>
   <div id="pods" class="pods"></div>
   <p id="podHint" class="hint"></p>
+  <pre id="bleLog" hidden style="max-height:130px;overflow:auto;font-size:12px;color:var(--mute);background:#0c0f15;border:1px solid var(--line);border-radius:9px;padding:8px;margin:8px 0;white-space:pre-wrap"></pre>
   <div class="row"><button class="btn" id="bleAdd" hidden>＋ 連接一顆 BlazePod</button><button class="btn ghost" id="pickBtn">選擇要用的燈</button><button class="btn ghost" id="pickAll" hidden>全部啟用</button></div>
   <div id="simBar" class="row" hidden style="margin-top:10px">
     <label style="display:flex;gap:6px;align-items:center">模擬燈數
@@ -255,6 +256,7 @@ function makeBle(){
     st.textContent=list.length?`藍牙直連：${n}／${list.length} 顆`:'藍牙直連：尚未連接';st.className='status '+(n?'ok':'bad');
   };
   const idOf=p=>list.indexOf(p)+1;
+  const log=t=>{const el=$('#bleLog');el.hidden=false;el.textContent+=new Date().toTimeString().slice(0,8)+' '+t+'\n';el.scrollTop=el.scrollHeight;};
   const clr=p=>{const s=p.st;p.st=null;if(s)clearTimeout(s.to);return s;};
   function write(p,rgb,tapOff){
     if(!up(p))return;
@@ -269,12 +271,20 @@ function makeBle(){
     onEvent({t:'hit',id,seq:s.seq,rt:lit?dv.getUint32(1,true):Math.round(performance.now()-s.at)});
   }
   async function link(p){
+    let step='建立藍牙連線';
+    try{return await link2(p,s=>{step=s});}
+    catch(e){log(`✗ 卡在「${step}」：${e.name||''} ${e.message||e}`);throw new Error(`卡在「${step}」：${e.message||e}`);}
+  }
+  async function link2(p,at){
     const g=await p.dev.gatt.connect();
+    at('送出解鎖碼');
     await (await (await g.getPrimaryService(UART_S)).getCharacteristic(UART_RX)).writeValue(p.auth);
+    at('訂閱拍擊通知');
     const tap=await (await g.getPrimaryService(TAP_S)).getCharacteristic(TAP_C);
     tap.addEventListener('characteristicvaluechanged',e=>onTap(p,e.target.value));
     await tap.startNotifications();
     p.q=Promise.resolve();
+    at('取得燈色控制');
     p.col=await (await g.getPrimaryService(COL_S)).getCharacteristic(COL_C);
     write(p,[0,120,0],false);setTimeout(()=>write(p,[0,0,0],false),400);   // 閃一下綠燈方便認
     push();
@@ -288,22 +298,27 @@ function makeBle(){
   }
   async function add(){
     if(!navigator.bluetooth)throw new Error('這個瀏覽器不支援網頁藍牙，請用 Android 或電腦版的 Chrome，而且網址要是 https 或 localhost。');
-    const dev=await navigator.bluetooth.requestDevice({filters:[{manufacturerData:[{companyIdentifier:CID}]}],optionalServices:[UART_S,COL_S,TAP_S]});
+    const dev=await navigator.bluetooth.requestDevice({filters:[{manufacturerData:[{companyIdentifier:CID}]}],optionalManufacturerData:[CID],optionalServices:[UART_S,COL_S,TAP_S]});
+    log(`選了「${dev.name||'未命名'}」`);
     if(list.some(p=>p.dev.id===dev.id))throw new Error('這顆燈已經連過了。');
     if(!dev.watchAdvertisements)throw new Error('請先在 Chrome 網址列輸入 chrome://flags/#enable-experimental-web-platform-features，設為 Enabled 後重新啟動 Chrome。');
     const mfr=await new Promise((res,rej)=>{
       const ac=new AbortController();
-      const to=setTimeout(()=>{ac.abort();rej(new Error('沒收到這顆燈的廣播，請拍一下喚醒它再試。'));},12000);
+      let seen=0;
+      const to=setTimeout(()=>{ac.abort();rej(new Error(seen?`收到 ${seen} 次廣播，但裡面沒有可用的廠商資料。`:'20 秒內沒收到這顆燈的廣播，請拍一下喚醒它再試。'));},20000);
       dev.addEventListener('advertisementreceived',e=>{
+        seen++;
         const d=e.manufacturerData&&e.manufacturerData.get(CID);
+        if(seen===1)log(`收到廣播，廠商資料：${d?[...new Uint8Array(d.buffer,d.byteOffset,d.byteLength)].map(x=>x.toString(16).padStart(2,'0')).join('-'):'無（共 '+(e.manufacturerData?e.manufacturerData.size:0)+' 筆）'}`);
         if(d&&d.byteLength>=5){clearTimeout(to);ac.abort();res(d);}
       });
+      log('等這顆燈的廣播…');
       dev.watchAdvertisements({signal:ac.signal}).catch(e=>{clearTimeout(to);rej(e);});
     });
     const p={dev,auth:bleAuth(mfr),col:null,st:null,off:false,q:Promise.resolve()};
     list.push(p);
     dev.addEventListener('gattserverdisconnected',()=>{p.col=null;clr(p);push();if(!p.off)relink(p);});
-    try{await link(p);}catch(e){list.splice(list.indexOf(p),1);try{dev.gatt.disconnect()}catch(_){ }push();throw e;}
+    try{await link(p);log(`${idOf(p)} 號燈已連線`);}catch(e){list.splice(list.indexOf(p),1);try{dev.gatt.disconnect()}catch(_){ }push();throw e;}
   }
   function send(str){
     const a=str.split(','),cmd=a[0],n=a.slice(1).map(Number),id=n[0];
@@ -325,7 +340,7 @@ function makeBle(){
     else if(cmd==='R'){for(const p of list.splice(0)){p.off=true;try{p.dev.gatt.disconnect()}catch(_){}}push();}
   }
   push();
-  return {send,add};
+  return {send,add,log};
 }
 
 let sim=null,hub;
@@ -346,7 +361,7 @@ if(SIM){
   $('#podHint').textContent='按「連接一顆 BlazePod」，在跳出的清單選一顆燈；每顆燈按一次，先連的是 1 號。連上的燈會閃一下綠光。';
   $('#bleAdd').onclick=async()=>{
     const b=$('#bleAdd');b.disabled=true;b.textContent='連線中…';
-    try{await hub.add();}catch(e){if(e.name!=='NotFoundError')alert(e.message||String(e));}
+    try{await hub.add();}catch(e){if(e.name!=='NotFoundError'){hub.log('✗ '+(e.message||e));alert(e.message||String(e));}}
     b.disabled=false;b.textContent='＋ 連接一顆 BlazePod';
   };
 }else{

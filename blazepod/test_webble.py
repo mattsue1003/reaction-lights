@@ -52,14 +52,15 @@ MOCK = r"""
     dev.watchAdvertisements = async () => {
       setTimeout(() => {
         const e = new Event('advertisementreceived');
-        e.manufacturerData = new Map([[CID, new DataView(new Uint8Array([0x5a, 1, 0xde, 0xad, 0xbe, 0xef]).buffer)]]);
+        e.manufacturerData = new Map(!dev.allowMfr ? [] : [[CID, new DataView(new Uint8Array([0x5a, 1, 0xde, 0xad, 0xbe, 0xef]).buffer)]]);
         dev.dispatchEvent(e);
       }, 50);
     };
     return dev;
   }
   Object.defineProperty(navigator, 'bluetooth', {configurable: true, value: {
-    requestDevice: async () => { const d = makeDev(++window.__ble.next); window.__ble.devs.push(d); return d; },
+    // 和真的 Chrome 一樣：沒宣告 optionalManufacturerData 就拿不到廠商資料
+    requestDevice: async o => { const d = makeDev(++window.__ble.next); d.allowMfr = (o.optionalManufacturerData || []).includes(CID); window.__ble.devs.push(d); return d; },
   }});
 })();
 """
