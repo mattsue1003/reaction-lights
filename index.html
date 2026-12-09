@@ -1,0 +1,850 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>反應燈訓練</title>
+<style>
+:root{--bg:#10141c;--card:#1b2230;--line:#2c3648;--text:#eef2f8;--mute:#9aa6ba;--acc:#3ddc97;--warn:#ffb020;--bad:#ff5d5d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:760px;margin:0 auto;padding:16px 16px 60px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+h1{font-size:22px;margin:0}
+h2{font-size:17px;margin:0 0 10px}
+.status{font-size:13px;padding:4px 10px;border-radius:99px;background:var(--card);border:1px solid var(--line);white-space:nowrap}
+.status.ok{color:var(--acc)}.status.bad{color:var(--bad)}.status.sim{color:var(--warn)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+.pods{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;padding:6px 0}
+.pod{width:78px;height:78px;border-radius:50%;border:3px solid var(--line);background:#0c0f15;color:var(--text);font-size:24px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;user-select:none;transition:box-shadow .08s,background .08s;padding:0}
+.pod small{font-size:10px;font-weight:400;color:var(--mute)}
+.pod.offline{opacity:.35}
+.pod.disabled{opacity:.3;border-style:dashed}
+.pods.picking .pod{outline:2px dashed var(--warn);outline-offset:3px}
+.pods.picking .pod.disabled{outline-color:var(--line)}
+.pod.lit{color:#000}.pod.lit small{color:#000}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.mode,.chip{background:#0f141d;border:2px solid var(--line);color:var(--text);border-radius:12px;padding:10px;text-align:left;font:inherit;cursor:pointer}
+.mode b{display:block;font-size:16px}.mode span{font-size:12px;color:var(--mute)}
+.mode.sel,.chip.sel{border-color:var(--acc);background:#12261f}
+.chip{padding:8px 14px;border-radius:99px;text-align:center}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-top:12px}
+label{font-size:13px;color:var(--mute);display:block}
+input[type=number],input[type=text],select{width:100%;margin-top:4px;padding:9px;border-radius:9px;border:1px solid var(--line);background:#0f141d;color:var(--text);font:inherit}
+input[type=range]{width:100%}
+.btn{border:0;border-radius:12px;padding:14px 20px;font:inherit;font-weight:700;font-size:18px;cursor:pointer;background:var(--acc);color:#04130c}
+.btn.stop{background:var(--bad);color:#fff}.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text);font-size:14px;font-weight:400;padding:8px 12px}
+.btn.wide{width:100%;margin-top:14px}
+.big{font-size:64px;font-weight:800;text-align:center;line-height:1.1;font-variant-numeric:tabular-nums}
+.msg{text-align:center;font-size:20px;min-height:30px;color:var(--warn)}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin:10px 0}
+.stat{background:#0f141d;border-radius:10px;padding:10px;text-align:center}
+.stat b{display:block;font-size:24px;font-variant-numeric:tabular-nums}.stat span{font-size:12px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--mute);font-weight:400}
+.scroll{overflow-x:auto}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>反應燈訓練</h1>
+  <span id="status" class="status">連線中…</span>
+</header>
+
+<section class="card">
+  <h2>燈號 <span id="podCount" style="color:var(--mute);font-weight:400;font-size:13px"></span></h2>
+  <div id="pods" class="pods"></div>
+  <p id="podHint" class="hint"></p>
+  <div class="row"><button class="btn" id="bleAdd" hidden>＋ 連接一顆 BlazePod</button><button class="btn ghost" id="pickBtn">選擇要用的燈</button><button class="btn ghost" id="pickAll" hidden>全部啟用</button></div>
+  <div id="simBar" class="row" hidden style="margin-top:10px">
+    <label style="display:flex;gap:6px;align-items:center">模擬燈數
+      <select id="simN" style="width:70px;margin:0"><option>2</option><option>3</option><option>4</option><option selected>6</option><option>8</option></select></label>
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="simAuto"> 自動拍打（示範）</label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label style="flex:1;min-width:160px">亮度 <input type="range" id="bright" min="10" max="255" value="120"></label>
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="sound" checked> 音效</label>
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="voice"> 語音倒數</label>
+    <button class="btn ghost" id="renum" hidden>重新編號</button>
+  </div>
+</section>
+
+<section class="card" id="setup">
+  <h2>訓練模式</h2>
+  <div class="modes" id="modes"></div>
+  <h2 style="margin-top:14px">對象預設</h2>
+  <div class="row" id="presets"></div>
+  <div class="fields">
+    <label id="fDur">訓練時間（秒）<input type="number" id="dur" min="10" max="600" step="5"></label>
+    <label id="fRounds">回合數<input type="number" id="rounds" min="1" max="30"></label>
+    <label id="fMulti">同時亮幾顆<input type="number" id="multi" min="1" max="12" step="1" value="1"></label>
+    <label id="fAdvance">換燈方式<select id="advance">
+      <option value="either">拍掉或超過時限就換</option>
+      <option value="tap">拍掉才換（不限時）</option>
+      <option value="fixed">固定節奏（時間到才換）</option></select></label>
+    <label id="fColor">燈色<select id="color">
+      <option value="blue">藍</option><option value="green">綠</option><option value="red">紅</option><option value="yellow">黃</option>
+      <option value="purple">紫</option><option value="white">白</option><option value="mix">隨機顏色</option></select></label>
+    <label id="fTimeout">亮燈時限（秒）<input type="number" id="timeout" min="0.3" max="20" step="0.1"></label>
+    <label id="fGap">隔幾秒再亮：最短<input type="number" id="gapMin" min="0" max="10" step="0.1"></label>
+    <label id="fGap2">隔幾秒再亮：最長<input type="number" id="gapMax" min="0" max="10" step="0.1"></label>
+    <label>姓名／代號（可不填）<input type="text" id="who" maxlength="20" autocomplete="off"></label>
+  </div>
+  <button class="btn wide" id="start">開始</button>
+</section>
+
+<section class="card" id="running" hidden>
+  <h2 id="runTitle"></h2>
+  <div class="big" id="clock">0</div>
+  <div class="msg" id="msg"></div>
+  <div class="stats" id="live"></div>
+  <button class="btn stop wide" id="stop">停止</button>
+</section>
+
+<section class="card" id="result" hidden>
+  <h2 id="resTitle">結果</h2>
+  <div class="stats" id="resStats"></div>
+  <div class="scroll"><table id="resPods"></table></div>
+  <button class="btn wide" id="again">再一次</button>
+</section>
+
+<section class="card">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">紀錄</h2>
+    <div class="row"><button class="btn ghost" id="csv">匯出 CSV</button><button class="btn ghost" id="clear">清除</button></div>
+  </div>
+  <div class="scroll"><table id="hist"></table></div>
+</section>
+</main>
+
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const BRIDGE=/[?&]bridge\b/.test(location.search);   // 由 blazepod/bridge.py 控制 BlazePod
+const BLE=/[?&]ble\b/.test(location.search);         // 這台裝置的瀏覽器直接用藍牙連 BlazePod（Android／電腦版 Chrome）
+const SIM=!BRIDGE&&!BLE&&(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostname)||location.hostname.endsWith('github.io')||location.search.includes('sim'));
+const RED=[255,0,0],GREEN=[0,255,60],BLUE=[0,90,255],YELLOW=[255,190,0],PURPLE=[190,0,255],CYAN=[0,220,220],WHITE=[255,255,255],ORANGE=[255,90,0];
+const PALETTE=[RED,GREEN,BLUE,YELLOW,PURPLE,CYAN,ORANGE,WHITE];
+const rand=(a,b)=>a+Math.random()*(b-a);
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const css=c=>`rgb(${c[0]},${c[1]},${c[2]})`;
+
+/* ---------- 燈的狀態與畫面 ---------- */
+let pods=[];            // [{id,on,bat}]
+const view={};          // id -> {c, t}
+const DKEY='reactionLights.disabled';
+let disabled=new Set((()=>{try{return JSON.parse(localStorage.getItem(DKEY))||[]}catch(_){return[]}})());   // 停用的燈號
+let picking=false;
+const online=()=>pods.filter(p=>p.on&&!disabled.has(p.id)).map(p=>p.id);
+function setEnabled(id,on){
+  if(on)disabled.delete(id);else disabled.add(id);
+  try{localStorage.setItem(DKEY,JSON.stringify([...disabled]))}catch(_){}
+  hub.send(`E,${id},${on?1:0}`);renderPods();
+}
+function setView(id,c,ms){
+  const ids=id===0?pods.map(p=>p.id):[id];
+  for(const i of ids){
+    const v=view[i]||(view[i]={});
+    clearTimeout(v.t);v.c=c;
+    if(c&&ms)v.t=setTimeout(()=>{v.c=null;paintPod(i)},ms);
+    paintPod(i);
+  }
+}
+function paintPod(id){
+  const el=document.getElementById('pod'+id);if(!el)return;
+  const c=view[id]&&view[id].c;
+  el.classList.toggle('lit',!!c);
+  el.style.background=c?css(c):'';
+  el.style.boxShadow=c?`0 0 26px ${css(c)}`:'';
+}
+function renderPods(){
+  const box=$('#pods');box.textContent='';
+  for(const p of pods){
+    const b=document.createElement('button');
+    const dis=disabled.has(p.id);
+    b.className='pod'+(dis?' disabled':p.on?'':' offline');b.id='pod'+p.id;
+    b.append(String(p.id));
+    const s=document.createElement('small');
+    s.textContent=dis?'停用':!p.on?'離線':p.bat>0?(p.bat/1000).toFixed(1)+'V'+(p.bat<3500?' 低':''):'';
+    b.append(s);
+    b.addEventListener('pointerdown',e=>{e.preventDefault();podClick(p.id)});
+    box.append(b);paintPod(p.id);
+  }
+  const nd=pods.filter(p=>disabled.has(p.id)).length;
+  $('#podCount').textContent=`${online().length} 顆在線`+(nd?`（停用 ${nd} 顆）`:'');
+  $('#pods').classList.toggle('picking',picking);
+}
+function podClick(id){
+  if(picking){if(!run)setEnabled(id,disabled.has(id));return;}
+  if(SIM)sim.touch(id);
+  else if(!run)flash(id,WHITE,800);
+}
+
+/* ---------- 與主機的通訊（真機用 WebSocket，否則用模擬器） ---------- */
+let seq=1;const pending=new Map();const tapHandlers=new Set();
+function onEvent(m){
+  if(m.t==='pods'){pods=m.pods;renderPods();}
+  else if(m.t==='hit'||m.t==='miss'){
+    setView(m.id,null);
+    const p=pending.get(m.seq);
+    if(p){pending.delete(m.seq);clearTimeout(p.fb);p.res({type:m.t,rt:m.rt||0,id:m.id});}
+  }else if(m.t==='tap'){tapHandlers.forEach(f=>f(m.id));}
+}
+function makeSim(){
+  let st={};
+  const emit=m=>setTimeout(()=>onEvent(m),0);
+  const clr=id=>{const s=st[id];if(s){clearTimeout(s.to);clearTimeout(s.auto);}delete st[id];};
+  const api={
+    setCount(n){Object.keys(st).forEach(clr);emit({t:'pods',pods:Array.from({length:n},(_,i)=>({id:i+1,on:true,bat:0}))});},
+    touch(id){
+      const s=st[id];
+      if(s){clr(id);emit({t:'hit',id,seq:s.seq,rt:Math.round(performance.now()-s.at)});}
+      else emit({t:'tap',id});
+    },
+    send(str){
+      const a=str.split(','),cmd=a[0],id=+a[1];
+      const ids=id===0?pods.map(p=>p.id):[id];
+      if(cmd==='L')for(const i of ids){
+        clr(i);const to=+a[5],sq=+a[6];
+        const s=st[i]={seq:sq,at:performance.now()};
+        if(to>0)s.to=setTimeout(()=>{if(st[i]===s){clr(i);emit({t:'miss',id:i,seq:sq});}},to);
+        if($('#simAuto').checked&&Math.random()<.92)s.auto=setTimeout(()=>{if(st[i]===s)api.touch(i)},rand(250,700));
+      }
+      else if(cmd==='O'||cmd==='F')ids.forEach(clr);
+    }
+  };
+  return api;
+}
+function makeWs(){
+  let ws,q=[];
+  const st=$('#status');
+  function open(){
+    ws=new WebSocket(`ws://${location.hostname}:${BRIDGE?8181:81}/`);
+    ws.onopen=()=>{st.textContent=BRIDGE?'已連線（BlazePod）':'已連線';st.className='status ok';ws.send('B,'+$('#bright').value);disabled.forEach(id=>ws.send(`E,${id},0`));q.forEach(s=>ws.send(s));q=[];};
+    ws.onmessage=e=>{try{onEvent(JSON.parse(e.data))}catch(_){}};
+    ws.onclose=()=>{st.textContent='連線中斷，重試中…';st.className='status bad';setTimeout(open,1500);};
+    ws.onerror=()=>ws.close();
+  }
+  open();
+  return {send(s){if(ws.readyState===1)ws.send(s);}};
+}
+/* ---------- 網頁藍牙直連 BlazePod（不經過電腦或主機） ----------
+   連線方式來自社群公開筆記 github.com/sasodoma/blazepod-hacking，非官方。
+   需要 Chrome 開啟 chrome://flags/#enable-experimental-web-platform-features 才讀得到燈的廣播資料。 */
+function bleAuth(dv){
+  const n=dv.byteLength,poly=(0xEDB88321+dv.getUint8(n-5)%50)>>>0;let crc=0xFFFFFFFF;
+  for(let i=n-4;i<n;i++){crc=(crc^dv.getUint8(i))>>>0;for(let j=0;j<8;j++)crc=(crc&1)?((crc>>>1)^poly)>>>0:crc>>>1;}
+  crc=(crc^0xFFFFFFFF)>>>0;crc=(crc+(crc<<3))>>>0;crc=(crc^(crc>>>11))>>>0;crc=(crc+(crc<<15))>>>0;
+  return new Uint8Array([0x73,0x65,0x61,crc&255,(crc>>>8)&255,(crc>>>16)&255,crc>>>24]);
+}
+function makeBle(){
+  const CID=0x09D7,U='-b5a3-f393-e0a9-e50e24dcca9e',V='-4cb8-4c84-b745-0e58a0280cd6';
+  const UART_S='6e400001'+U,UART_RX='6e400002'+U,COL_S='50c97bfa'+V,COL_C='50c912a2'+V,TAP_S='50c928bd'+V,TAP_C='50c9727e'+V;
+  const list=[];          // 位置 0＝1 號燈：{dev,auth,col,st,off,q}
+  let bright=+$('#bright').value||120;
+  const st=$('#status');
+  const up=p=>!!(p.col&&p.dev.gatt.connected);
+  const push=()=>{
+    onEvent({t:'pods',pods:list.map((p,i)=>({id:i+1,on:up(p),bat:0}))});
+    const n=list.filter(up).length;
+    st.textContent=list.length?`藍牙直連：${n}／${list.length} 顆`:'藍牙直連：尚未連接';st.className='status '+(n?'ok':'bad');
+  };
+  const idOf=p=>list.indexOf(p)+1;
+  const clr=p=>{const s=p.st;p.st=null;if(s)clearTimeout(s.to);return s;};
+  function write(p,rgb,tapOff){
+    if(!up(p))return;
+    const [r,g,b]=rgb.map(c=>Math.round(Math.max(0,Math.min(255,c))*bright/255));
+    const data=new Uint8Array(tapOff?[g,b,r,1]:[g,b,r]),col=p.col;
+    p.q=p.q.then(()=>col.writeValue(data)).catch(()=>{});      // 同一顆燈的寫入要排隊，不能同時送
+  }
+  function onTap(p,dv){
+    const s=clr(p),id=idOf(p);
+    if(!s){onEvent({t:'tap',id});return;}
+    const lit=dv.byteLength>=5&&dv.getUint8(0)!==0;
+    onEvent({t:'hit',id,seq:s.seq,rt:lit?dv.getUint32(1,true):Math.round(performance.now()-s.at)});
+  }
+  async function link(p){
+    const g=await p.dev.gatt.connect();
+    await (await (await g.getPrimaryService(UART_S)).getCharacteristic(UART_RX)).writeValue(p.auth);
+    const tap=await (await g.getPrimaryService(TAP_S)).getCharacteristic(TAP_C);
+    tap.addEventListener('characteristicvaluechanged',e=>onTap(p,e.target.value));
+    await tap.startNotifications();
+    p.q=Promise.resolve();
+    p.col=await (await g.getPrimaryService(COL_S)).getCharacteristic(COL_C);
+    write(p,[0,120,0],false);setTimeout(()=>write(p,[0,0,0],false),400);   // 閃一下綠燈方便認
+    push();
+  }
+  async function relink(p){
+    if(p.busy)return;p.busy=true;
+    while(!p.off&&list.includes(p)&&!up(p)){
+      try{await link(p);}catch(_){await new Promise(r=>setTimeout(r,3000));}
+    }
+    p.busy=false;
+  }
+  async function add(){
+    if(!navigator.bluetooth)throw new Error('這個瀏覽器不支援網頁藍牙，請用 Android 或電腦版的 Chrome，而且網址要是 https 或 localhost。');
+    const dev=await navigator.bluetooth.requestDevice({filters:[{manufacturerData:[{companyIdentifier:CID}]}],optionalServices:[UART_S,COL_S,TAP_S]});
+    if(list.some(p=>p.dev.id===dev.id))throw new Error('這顆燈已經連過了。');
+    if(!dev.watchAdvertisements)throw new Error('請先在 Chrome 網址列輸入 chrome://flags/#enable-experimental-web-platform-features，設為 Enabled 後重新啟動 Chrome。');
+    const mfr=await new Promise((res,rej)=>{
+      const ac=new AbortController();
+      const to=setTimeout(()=>{ac.abort();rej(new Error('沒收到這顆燈的廣播，請拍一下喚醒它再試。'));},12000);
+      dev.addEventListener('advertisementreceived',e=>{
+        const d=e.manufacturerData&&e.manufacturerData.get(CID);
+        if(d&&d.byteLength>=5){clearTimeout(to);ac.abort();res(d);}
+      });
+      dev.watchAdvertisements({signal:ac.signal}).catch(e=>{clearTimeout(to);rej(e);});
+    });
+    const p={dev,auth:bleAuth(mfr),col:null,st:null,off:false,q:Promise.resolve()};
+    list.push(p);
+    dev.addEventListener('gattserverdisconnected',()=>{p.col=null;clr(p);push();if(!p.off)relink(p);});
+    try{await link(p);}catch(e){list.splice(list.indexOf(p),1);try{dev.gatt.disconnect()}catch(_){ }push();throw e;}
+  }
+  function send(str){
+    const a=str.split(','),cmd=a[0],n=a.slice(1).map(Number),id=n[0];
+    const tg=(id===0?list:list.slice(id-1,id)).filter(up);
+    if(cmd==='L')for(const p of tg){
+      clr(p);const s=p.st={seq:n[5],at:performance.now(),to:0};
+      write(p,n.slice(1,4),true);
+      if(n[4]>0)s.to=setTimeout(()=>{if(p.st===s){p.st=null;write(p,[0,0,0],false);onEvent({t:'miss',id:idOf(p),seq:s.seq});}},n[4]);
+    }
+    else if(cmd==='F')for(const p of tg){clr(p);write(p,n.slice(1,4),false);setTimeout(()=>{if(!p.st)write(p,[0,0,0],false);},n[4]);}
+    else if(cmd==='O')for(const p of tg){clr(p);write(p,[0,0,0],false);}
+    else if(cmd==='B')bright=Math.max(5,Math.min(255,id));
+    else if(cmd==='E'){
+      const p=list[id-1];if(!p)return;
+      p.off=!n[1];
+      if(p.off){clr(p);write(p,[0,0,0],false);p.q.then(()=>{try{p.dev.gatt.disconnect()}catch(_){}});}
+      else relink(p);
+    }
+    else if(cmd==='R'){for(const p of list.splice(0)){p.off=true;try{p.dev.gatt.disconnect()}catch(_){}}push();}
+  }
+  push();
+  return {send,add};
+}
+
+let sim=null,hub;
+if(SIM){
+  sim=hub=makeSim();
+  $('#status').textContent='模擬模式';$('#status').className='status sim';
+  $('#simBar').hidden=false;
+  $('#podHint').textContent='沒有接上實體燈，這裡用畫面上的圓圈代替：燈亮時點它就等於拍燈。';
+  $('#simN').addEventListener('change',e=>sim.setCount(+e.target.value));
+  sim.setCount(6);
+  if(location.protocol==='https:'){
+    const a=document.createElement('a');a.href='?ble';a.textContent='改用藍牙連接 BlazePod（Android／電腦版 Chrome）';a.style.cssText='display:block;margin-top:6px;color:var(--acc)';
+    $('#podHint').append(a);
+  }
+}else if(BLE){
+  hub=makeBle();
+  $('#renum').hidden=false;$('#bleAdd').hidden=false;
+  $('#podHint').textContent='按「連接一顆 BlazePod」，在跳出的清單選一顆燈；每顆燈按一次，先連的是 1 號。連上的燈會閃一下綠光。';
+  $('#bleAdd').onclick=async()=>{
+    const b=$('#bleAdd');b.disabled=true;b.textContent='連線中…';
+    try{await hub.add();}catch(e){if(e.name!=='NotFoundError')alert(e.message||String(e));}
+    b.disabled=false;b.textContent='＋ 連接一顆 BlazePod';
+  };
+}else{
+  hub=makeWs();
+  $('#renum').hidden=false;
+  $('#podHint').textContent='沒在訓練時點圓圈，對應的燈會亮白光，可用來認編號。';
+}
+
+function light(id,c,timeout){
+  return new Promise(res=>{
+    const s=seq=(seq%60000)+1;
+    const fb=timeout>0?setTimeout(()=>{if(pending.delete(s)){setView(id,null);res({type:'miss',rt:0,id});}},timeout+1000):null;
+    pending.set(s,{res,fb,id});
+    setView(id,c);
+    hub.send(`L,${id},${c},${Math.round(timeout)},${s}`);
+  });
+}
+function off(id){
+  hub.send('O,'+id);setView(id,null);
+  for(const [s,p] of pending)if(id===0||p.id===id){pending.delete(s);clearTimeout(p.fb);p.res({type:'off',rt:0,id:p.id});}
+}
+function flash(id,c,ms){hub.send(`F,${id},${c},${Math.round(ms)}`);setView(id,c,ms);}
+
+/* ---------- 音效與語音 ---------- */
+let actx;
+function beep(f,d){
+  if(!$('#sound').checked)return;
+  try{
+    actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+    const o=actx.createOscillator(),g=actx.createGain();
+    o.frequency.value=f;o.connect(g);g.connect(actx.destination);
+    g.gain.setValueAtTime(.25,actx.currentTime);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+d);
+    o.start();o.stop(actx.currentTime+d);
+  }catch(_){}
+}
+function say(t){
+  if(!$('#voice').checked||!window.speechSynthesis)return;
+  try{const u=new SpeechSynthesisUtterance(t);u.lang='zh-TW';speechSynthesis.cancel();speechSynthesis.speak(u);}catch(_){}
+}
+
+/* ---------- 模式與預設 ---------- */
+const MODES={
+  random:{name:'隨機反應',desc:'隨機亮燈，拍掉換下一顆（可多顆同時）',timed:true,min:1,stream:true,f:'dur timeout gap multi advance color'},
+  combo:{name:'連擊',desc:'多顆同時亮，連續拍中累積連擊',timed:true,min:2,stream:true,f:'dur timeout gap multi advance color'},
+  mole:{name:'打地鼠',desc:'燈冒出來一下就熄，越來越快越多顆',timed:true,min:2,f:'dur timeout gap multi'},
+  chase:{name:'跑馬燈追逐',desc:'照 1→最後一顆的順序追著拍，越跑越快',timed:true,min:2,f:'dur timeout'},
+  shuttle:{name:'折返跑',desc:'在前幾顆燈之間來回拍，算趟數',timed:true,min:2,f:'dur multi'},
+  survival:{name:'生存模式',desc:'時限越來越短，漏拍三次就結束',timed:false,min:1,f:'timeout gap'},
+  gonogo:{name:'顏色辨別',desc:'綠燈要拍、紅燈不能拍',timed:true,min:1,f:'dur timeout gap'},
+  hunt:{name:'找顏色',desc:'多顆亮不同顏色，只拍指定的顏色',timed:true,min:2,f:'dur timeout gap multi'},
+  majority:{name:'多數顏色',desc:'全部亮起，拍數量比較多的顏色',timed:true,min:3,f:'dur timeout gap'},
+  math:{name:'算術題',desc:'燈號就是數字，拍答案那一顆',timed:true,min:2,f:'dur timeout gap'},
+  hands:{name:'左右手',desc:'藍燈用左手、紅燈用右手拍',timed:true,min:1,f:'dur timeout gap'},
+  memory:{name:'順序記憶',desc:'記住亮燈順序再照著拍',timed:false,min:2,f:'timeout'},
+  duel:{name:'雙人對戰',desc:'紅隊拍紅燈、藍隊拍藍燈',timed:true,min:2,f:'dur timeout gap'},
+  capture:{name:'搶燈對戰',desc:'紅藍各半同時亮，先拍完自己顏色的贏',timed:false,min:2,f:'rounds'},
+  clear:{name:'全滅計時',desc:'全部亮起，最快全部拍熄',timed:false,min:1,f:'rounds'}
+};
+const PRESETS={
+  elder:{name:'長者',dur:60,timeout:5,gapMin:1,gapMax:2,rounds:3},
+  kid:{name:'兒童',dur:45,timeout:3,gapMin:.5,gapMax:1.2,rounds:5},
+  athlete:{name:'運動員',dur:30,timeout:1.2,gapMin:.2,gapMax:.8,rounds:5}
+};
+let mode='random',preset='elder';
+function buildSetup(){
+  for(const k in MODES){
+    const b=document.createElement('button');b.className='mode';b.dataset.k=k;
+    const t=document.createElement('b');t.textContent=MODES[k].name;
+    const d=document.createElement('span');d.textContent=MODES[k].desc;
+    b.append(t,d);b.onclick=()=>{mode=k;if(k==='shuttle')$('#multi').value=2;else if(/^(combo|hunt|mole)$/.test(k)&&+$('#multi').value<2)$('#multi').value=3;syncSetup()};$('#modes').append(b);
+  }
+  for(const k in PRESETS){
+    const b=document.createElement('button');b.className='chip';b.dataset.k=k;b.textContent=PRESETS[k].name;
+    b.onclick=()=>{preset=k;applyPreset();syncSetup()};$('#presets').append(b);
+  }
+  applyPreset();syncSetup();
+}
+function applyPreset(){const p=PRESETS[preset];for(const k of ['dur','timeout','gapMin','gapMax','rounds'])$('#'+k).value=p[k];}
+function syncSetup(){
+  document.querySelectorAll('.mode').forEach(b=>b.classList.toggle('sel',b.dataset.k===mode));
+  document.querySelectorAll('.chip').forEach(b=>b.classList.toggle('sel',b.dataset.k===preset));
+  const m=MODES[mode],has=k=>m.f.split(' ').includes(k);
+  $('#fDur').hidden=!has('dur');
+  $('#fRounds').hidden=!has('rounds');
+  $('#fGap').hidden=$('#fGap2').hidden=!has('gap');
+  $('#fMulti').hidden=!has('multi');
+  $('#fAdvance').hidden=!has('advance');$('#fColor').hidden=!has('color');
+  $('#fTimeout').hidden=!has('timeout')||(m.stream&&$('#advance').value==='tap');
+  $('#fMulti').firstChild.textContent=mode==='shuttle'?'用前幾顆燈':mode==='mole'?'最多同時幾顆':'同時亮幾顆';
+  $('#fTimeout').firstChild.textContent=mode==='mole'?'每顆停留（秒）':mode==='survival'||mode==='chase'?'起始時限（秒）':'亮燈時限（秒）';
+}
+function readCfg(){
+  const n=(id,lo,hi)=>Math.min(hi,Math.max(lo,parseFloat($('#'+id).value)||lo));
+  const c={dur:n('dur',10,600),timeout:n('timeout',.3,20)*1000,gapMin:n('gapMin',0,10)*1000,gapMax:n('gapMax',0,10)*1000,rounds:Math.round(n('rounds',1,30))};
+  if(c.gapMax<c.gapMin)c.gapMax=c.gapMin;
+  c.multi=Math.round(n('multi',1,12));c.advance=$('#advance').value;c.color=$('#color').value;
+  return c;
+}
+
+/* ---------- 訓練流程 ---------- */
+let run=null;
+const sleep=(ms,me)=>new Promise(r=>{const t=setTimeout(r,ms);if(me)me.wake.push(()=>{clearTimeout(t);r()});});
+function setMsg(t){$('#msg').textContent=t;}
+function liveStats(o){
+  const box=$('#live');box.textContent='';
+  for(const k in o){const d=document.createElement('div');d.className='stat';const b=document.createElement('b');b.textContent=o[k];const s=document.createElement('span');s.textContent=k;d.append(b,s);box.append(d);}
+}
+function summary(ev){
+  const hits=ev.filter(e=>e.type==='hit'),rts=hits.map(e=>e.rt).filter(x=>x>0);
+  return {hits:hits.length,misses:ev.filter(e=>e.type==='miss').length,errors:ev.filter(e=>e.type==='error').length,
+    avg:rts.length?Math.round(rts.reduce((a,b)=>a+b,0)/rts.length):0,best:rts.length?Math.min(...rts):0};
+}
+function showLive(me){
+  const s=summary(me.ev);
+  liveStats(Object.assign({'命中':s.hits,'漏拍':s.misses,'平均反應':s.avg?s.avg+' ms':'—'},me.extraLive||{}));
+}
+
+const COLORS={blue:BLUE,green:GREEN,red:RED,yellow:YELLOW,purple:PURPLE,white:WHITE};
+const colorOf=cfg=>COLORS[cfg.color]||pick(PALETTE);
+/* 連續出燈：同時維持 cfg.multi 顆亮著，依 cfg.advance 決定什麼時候換燈。每個結果（hit／miss）呼叫 onRes。 */
+async function stream(me,cfg,onRes){
+  const busy=new Set();let last=0;
+  showLive(me);
+  const count=()=>Math.max(1,Math.min(cfg.multi,online().length));
+  const gap=()=>sleep(rand(cfg.gapMin,cfg.gapMax),me);
+  if(cfg.advance==='fixed'){
+    while(!me.stop){
+      await gap();if(me.stop)break;
+      const ids=online().sort(()=>Math.random()-.5).slice(0,count());
+      if(!ids.length){setMsg('沒有在線的燈');await sleep(500,me);continue;}
+      const t0=performance.now();
+      const rs=await Promise.all(ids.map(id=>light(id,colorOf(cfg),cfg.timeout).then(r=>{if(r.type!=='off')onRes(r);return r;})));
+      if(rs.some(r=>r.type==='off'))break;
+      await sleep(Math.max(0,cfg.timeout-(performance.now()-t0)),me);
+    }
+    return;
+  }
+  const limit=cfg.advance==='tap'?0:cfg.timeout;
+  const worker=async()=>{
+    while(!me.stop){
+      await gap();if(me.stop)break;
+      const free=online().filter(i=>!busy.has(i));
+      if(!free.length){await sleep(300,me);continue;}
+      const id=pick(free.length>1?free.filter(i=>i!==last):free);last=id;
+      busy.add(id);const r=await light(id,colorOf(cfg),limit);busy.delete(id);
+      if(r.type==='off')break;
+      onRes(r);
+    }
+  };
+  await Promise.all(Array.from({length:count()},worker));
+}
+
+const mix=a=>a.slice().sort(()=>Math.random()-.5);
+const NAMES=[[RED,'紅'],[GREEN,'綠'],[BLUE,'藍'],[YELLOW,'黃'],[PURPLE,'紫'],[WHITE,'白']];
+/* 同時亮多顆、只等第一下：拍到 ok 的算命中，拍到其他的算錯，全部逾時算漏拍。結束後把剩下的熄掉。 */
+async function choice(items,timeout){
+  const r=await new Promise(done=>{
+    let fin=false,left=items.length;const end=v=>{if(!fin){fin=true;done(v);}};
+    items.forEach(it=>light(it.id,it.c,timeout).then(x=>{
+      if(x.type==='off')end(null);
+      else if(x.type==='hit')end(it.ok?x:{type:'error',id:it.id,rt:x.rt});
+      else if(--left===0)end({type:'miss',id:(items.find(i=>i.ok)||it).id,rt:0});
+    }));
+  });
+  if(r)items.forEach(it=>off(it.id));
+  return r;
+}
+function gradeBeep(r){beep(r.type==='hit'?880:r.type==='error'?140:220,r.type==='error'?.3:.12);}
+
+const GAMES={
+  async random(me,cfg){
+    await stream(me,cfg,r=>{me.ev.push(r);beep(r.type==='hit'?880:220,.12);showLive(me);});
+  },
+  async combo(me,cfg){
+    let combo=0,best=0;me.extraLive={'連擊':0,'最高連擊':0};
+    await stream(me,cfg,r=>{
+      me.ev.push(r);
+      if(r.type==='hit'){combo++;best=Math.max(best,combo);beep(Math.min(1600,700+combo*40),.1);}
+      else{if(combo>2)setMsg('連擊中斷');combo=0;beep(180,.25);}
+      if(combo>2)setMsg(combo+' 連擊！');
+      me.extraLive={'連擊':combo,'最高連擊':best};me.score='最高連擊 '+best;showLive(me);
+    });
+  },
+  async hunt(me,cfg){
+    me.extraLive={'誤拍':0};showLive(me);
+    while(!me.stop){
+      setMsg('');await sleep(rand(cfg.gapMin,cfg.gapMax),me);if(me.stop)break;
+      const ids=mix(online()).slice(0,Math.max(2,Math.min(cfg.multi,NAMES.length)));
+      if(ids.length<2){setMsg('至少需要兩顆燈');await sleep(500,me);continue;}
+      const cols=mix(NAMES).slice(0,ids.length);      // ids[0] 是要拍的那顆
+      setMsg('拍'+cols[0][1]+'色');$('#msg').style.color=css(cols[0][0]);say(cols[0][1]+'色');
+      const r=await choice(ids.map((id,i)=>({id,c:cols[i][0],ok:i===0})),cfg.timeout);
+      $('#msg').style.color='';
+      if(me.stop||!r)break;
+      me.ev.push(r);gradeBeep(r);me.extraLive['誤拍']=summary(me.ev).errors;showLive(me);
+    }
+  },
+  async majority(me,cfg){
+    me.extraLive={'答錯':0};showLive(me);
+    while(!me.stop){
+      setMsg('');await sleep(rand(cfg.gapMin,cfg.gapMax),me);if(me.stop)break;
+      const ids=mix(online()),n=ids.length;
+      if(n<3){setMsg('至少需要三顆燈');await sleep(500,me);continue;}
+      const lo=Math.floor(n/2)+1,major=lo+Math.floor(Math.random()*(n-lo)),cols=mix(NAMES.slice(0,5));
+      setMsg('拍比較多的顏色');
+      const r=await choice(ids.map((id,i)=>({id,c:cols[i<major?0:1][0],ok:i<major})),cfg.timeout);
+      if(me.stop||!r)break;
+      me.ev.push(r);gradeBeep(r);me.extraLive['答錯']=summary(me.ev).errors;showLive(me);
+    }
+  },
+  async math(me,cfg){
+    me.extraLive={'答錯':0};showLive(me);
+    while(!me.stop){
+      await sleep(rand(cfg.gapMin,cfg.gapMax),me);if(me.stop)break;
+      const ids=online();
+      if(ids.length<2){setMsg('至少需要兩顆燈');await sleep(500,me);continue;}
+      const ans=pick(ids);let q,sp;
+      if(ans>1&&Math.random()<.5){const a=1+Math.floor(Math.random()*(ans-1));q=`${a} + ${ans-a}`;sp=`${a} 加 ${ans-a}`;}
+      else{const b=1+Math.floor(Math.random()*5);q=`${ans+b} − ${b}`;sp=`${ans+b} 減 ${b}`;}
+      setMsg(q+' = ?');say(sp);
+      const r=await choice(ids.map(id=>({id,c:WHITE,ok:id===ans})),cfg.timeout);
+      if(me.stop||!r)break;
+      me.ev.push(r);gradeBeep(r);me.extraLive['答錯']=summary(me.ev).errors;showLive(me);
+      setMsg(q+' = '+ans);flash(ans,GREEN,500);
+    }
+  },
+  async mole(me,cfg){
+    const busy=new Set();showLive(me);
+    while(!me.stop){
+      const k=Math.min(1,(performance.now()-me.t0)/(cfg.dur*1000));   // 0→1：越後面越難
+      await sleep(Math.max(150,cfg.gapMax-(cfg.gapMax-cfg.gapMin)*k),me);if(me.stop)break;
+      const free=online().filter(i=>!busy.has(i));
+      const cap=Math.max(1,Math.min(online().length,Math.round(1+(cfg.multi-1)*k)));
+      if(!free.length||busy.size>=cap)continue;
+      const id=pick(free);busy.add(id);
+      light(id,YELLOW,Math.max(400,cfg.timeout*(1-.4*k))).then(r=>{
+        busy.delete(id);if(r.type==='off')return;
+        me.ev.push(r);beep(r.type==='hit'?880:220,.1);showLive(me);
+      });
+    }
+  },
+  async chase(me,cfg){
+    let i=0,lap=0;me.extraLive={'圈數':0};showLive(me);
+    while(!me.stop){
+      const ids=online().sort((a,b)=>a-b);if(!ids.length){await sleep(500,me);continue;}
+      const r=await light(ids[i%ids.length],GREEN,Math.max(350,cfg.timeout*Math.pow(.92,lap)));
+      if(r.type==='off')break;
+      me.ev.push(r);beep(r.type==='hit'?600+(i%ids.length)*70:220,.08);
+      if(++i%ids.length===0)lap++;
+      me.extraLive={'圈數':lap};me.score=lap+' 圈';showLive(me);
+    }
+  },
+  async shuttle(me,cfg){
+    let i=0,dir=1,n=0;me.extraLive={'趟數':0};showLive(me);
+    while(!me.stop){
+      const ids=online().sort((a,b)=>a-b).slice(0,Math.max(2,cfg.multi));
+      if(ids.length<2){setMsg('至少需要兩顆燈');await sleep(500,me);continue;}
+      i=Math.min(i,ids.length-1);
+      const r=await light(ids[i],GREEN,0);
+      if(r.type==='off')break;
+      me.ev.push(r);n++;beep(880,.1);
+      if(i+dir<0||i+dir>=ids.length)dir=-dir;
+      i+=dir;
+      me.extraLive={'趟數':n};me.score=n+' 趟';showLive(me);
+    }
+  },
+  async survival(me,cfg){
+    let lives=3,n=0,last=0,limit=cfg.timeout;
+    const show=()=>{me.extraLive={'剩餘機會':lives,'目前時限':(limit/1000).toFixed(2)+' 秒'};me.score='撐過 '+n+' 顆';showLive(me);};
+    show();
+    while(!me.stop&&lives>0){
+      await sleep(rand(cfg.gapMin,cfg.gapMax),me);if(me.stop)break;
+      const ids=online();if(!ids.length){await sleep(500,me);continue;}
+      const id=pick(ids.length>1?ids.filter(x=>x!==last):ids);last=id;
+      const r=await light(id,ORANGE,limit);
+      if(r.type==='off')break;
+      me.ev.push(r);
+      if(r.type==='hit'){n++;limit=Math.max(300,limit*.95);beep(880,.1);}
+      else{lives--;beep(140,.3);flash(0,RED,300);}
+      show();
+    }
+  },
+  async hands(me,cfg){
+    let last=0;const rt={L:[],R:[]};
+    const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length)+' ms':'—';
+    const show=()=>{me.extraLive={'左手（藍）':avg(rt.L),'右手（紅）':avg(rt.R)};me.score=`左 ${avg(rt.L)}／右 ${avg(rt.R)}`;showLive(me);};
+    show();setMsg('藍燈用左手、紅燈用右手');
+    while(!me.stop){
+      await sleep(rand(cfg.gapMin,cfg.gapMax),me);if(me.stop)break;
+      const ids=online();if(!ids.length){await sleep(500,me);continue;}
+      const id=pick(ids.length>1?ids.filter(x=>x!==last):ids);last=id;
+      const left=Math.random()<.5;
+      const r=await light(id,left?BLUE:RED,cfg.timeout);
+      if(r.type==='off')break;
+      me.ev.push(r);beep(r.type==='hit'?880:220,.12);
+      if(r.type==='hit'&&r.rt>0)rt[left?'L':'R'].push(r.rt);
+      show();
+    }
+  },
+  async capture(me,cfg){
+    me.red=0;me.blue=0;const show=()=>liveStats({'紅隊':me.red,'藍隊':me.blue});show();
+    for(let r=1;r<=cfg.rounds&&!me.stop;r++){
+      setMsg(`第 ${r}／${cfg.rounds} 回合`);await sleep(1500,me);if(me.stop)break;
+      const ids=mix(online()),half=Math.floor(ids.length/2);
+      if(half<1)break;
+      const use=ids.slice(0,half*2),left={R:half,B:half};
+      const win=await new Promise(done=>{
+        let fin=false;const end=v=>{if(!fin){fin=true;done(v);}};
+        use.forEach((id,i)=>{const t=i<half?'R':'B';light(id,t==='R'?RED:BLUE,30000).then(x=>{
+          if(fin)return;
+          if(x.type==='off')end(null);
+          else if(x.type==='hit'){me.ev.push(x);beep(880,.06);if(--left[t]===0)end(t);}
+          else end('');
+        });});
+      });
+      if(me.stop||win===null)break;
+      use.forEach(id=>off(id));
+      if(win==='R')me.red++;else if(win==='B')me.blue++;
+      setMsg(win==='R'?'紅隊得分':win==='B'?'藍隊得分':'平手');
+      if(win)flash(0,win==='R'?RED:BLUE,500);
+      beep(1040,.25);show();await sleep(1200,me);
+    }
+    me.score=`紅 ${me.red}：藍 ${me.blue}`;
+  },
+  async gonogo(me,cfg){
+    let last=0;me.extraLive={'誤拍':0};
+    while(!me.stop){
+      await sleep(rand(cfg.gapMin,cfg.gapMax),me);if(me.stop)break;
+      const ids=online();if(!ids.length){await sleep(500,me);continue;}
+      const id=pick(ids.length>1?ids.filter(i=>i!==last):ids);last=id;
+      const go=Math.random()<.7;
+      const r=await light(id,go?GREEN:RED,go?cfg.timeout:Math.min(cfg.timeout,2000));
+      if(r.type==='off')break;
+      if(go){me.ev.push(r);beep(r.type==='hit'?880:220,.12);}
+      else if(r.type==='hit'){me.ev.push({type:'error',id,rt:r.rt});beep(140,.3);flash(id,RED,300);}
+      else me.ev.push({type:'ok',id,rt:0});
+      me.extraLive['誤拍']=summary(me.ev).errors;showLive(me);
+    }
+  },
+  async memory(me,cfg){
+    const show=Math.min(1000,Math.max(350,cfg.timeout/5));
+    const col=id=>PALETTE[(id-1)%PALETTE.length];
+    let ids=online(),order=[pick(ids),pick(ids)],lives=3;me.score=0;
+    const nextTap=()=>new Promise(res=>{
+      const h=id=>{done(id)},to=setTimeout(()=>done(null),10000);
+      function done(v){tapHandlers.delete(h);clearTimeout(to);res(v);}
+      tapHandlers.add(h);me.wake.push(()=>done(null));
+    });
+    while(!me.stop&&lives>0){
+      liveStats({'目前長度':order.length,'最佳':me.score,'剩餘機會':lives});
+      setMsg('請記住順序');say('請看');await sleep(900,me);
+      for(const id of order){if(me.stop)return;flash(id,col(id),show);beep(440+id*60,.15);await sleep(show+280,me);}
+      if(me.stop)return;
+      setMsg('換你了');say('換你');
+      let ok=true;
+      for(const want of order){
+        const got=await nextTap();if(me.stop)return;
+        if(got!==want){ok=false;break;}
+        flash(got,col(got),220);beep(440+got*60,.12);me.ev.push({type:'hit',id:got,rt:0});
+      }
+      await sleep(350,me);if(me.stop)return;
+      if(ok){me.score=order.length;setMsg('答對了');flash(0,GREEN,450);beep(1040,.25);ids=online();order.push(pick(ids.length?ids:order));}
+      else{lives--;me.ev.push({type:'error',id:0,rt:0});setMsg('不對喔');flash(0,RED,600);beep(140,.4);}
+      await sleep(1000,me);
+    }
+    liveStats({'最佳':me.score,'剩餘機會':lives});
+  },
+  async duel(me,cfg){
+    me.red=0;me.blue=0;const show=()=>liveStats({'紅隊':me.red,'藍隊':me.blue});show();
+    while(!me.stop){
+      await sleep(rand(cfg.gapMin,cfg.gapMax),me);if(me.stop)break;
+      const ids=online().sort(()=>Math.random()-.5);if(ids.length<2){setMsg('至少需要兩顆燈');await sleep(500,me);continue;}
+      const [a,b]=await Promise.all([light(ids[0],RED,cfg.timeout),light(ids[1],BLUE,cfg.timeout)]);
+      if(a.type==='off'||b.type==='off')break;
+      if(a.type==='hit'){me.red++;me.ev.push(a);}
+      if(b.type==='hit'){me.blue++;me.ev.push(b);}
+      beep(660,.1);show();
+    }
+    me.score=`紅 ${me.red}：藍 ${me.blue}`;
+  },
+  async clear(me,cfg){
+    me.times=[];
+    for(let r=1;r<=cfg.rounds&&!me.stop;r++){
+      setMsg(`第 ${r}／${cfg.rounds} 回合`);await sleep(1500,me);if(me.stop)break;
+      const ids=online();if(!ids.length)break;
+      const t0=performance.now();
+      const rs=await Promise.all(ids.map((id,i)=>light(id,PALETTE[i%PALETTE.length],30000).then(x=>{if(x.type==='hit')beep(880,.08);return x;})));
+      if(rs.some(x=>x.type==='off'))break;
+      rs.forEach(x=>me.ev.push(x));
+      me.times.push(Math.round(performance.now()-t0));
+      liveStats({'本回合':(me.times[me.times.length-1]/1000).toFixed(2)+' 秒','最快':(Math.min(...me.times)/1000).toFixed(2)+' 秒'});
+      beep(1040,.25);
+    }
+    me.score=me.times.length?'最快 '+(Math.min(...me.times)/1000).toFixed(2)+' 秒':'';
+  }
+};
+
+async function start(){
+  const m=MODES[mode];
+  if(online().length<m.min){alert(`「${m.name}」至少需要 ${m.min} 顆在線的燈`);return;}
+  const cfg=readCfg();
+  if(picking)setPicking(false);
+  const me=run={stop:false,ev:[],wake:[],mode,score:''};
+  $('#setup').hidden=true;$('#result').hidden=true;$('#running').hidden=false;
+  $('#runTitle').textContent=m.name;liveStats({});
+  for(const n of [3,2,1]){$('#clock').textContent=n;setMsg('預備');say(String(n));beep(520,.1);await sleep(1000,me);if(me.stop)return finish(me);}
+  setMsg('');say('開始');beep(1040,.3);
+  const t0=me.t0=performance.now();
+  me.tick=setInterval(()=>{
+    const el=(performance.now()-t0)/1000;
+    if(m.timed){const left=cfg.dur-el;$('#clock').textContent=Math.max(0,Math.ceil(left));if(left<=0)halt(me);}
+    else $('#clock').textContent=Math.floor(el);
+  },100);
+  try{await GAMES[mode](me,cfg);}catch(e){console.error(e);}
+  me.elapsed=Math.round((performance.now()-t0)/1000);
+  finish(me);
+}
+function halt(me){
+  if(!me||me.stop)return;
+  me.stop=true;off(0);me.wake.splice(0).forEach(f=>f());
+}
+function finish(me){
+  if(me.done)return;me.done=true;
+  clearInterval(me.tick);me.stop=true;off(0);run=null;
+  $('#running').hidden=true;$('#setup').hidden=false;$('#msg').style.color='';
+  if(!me.ev.length&&!me.score)return;
+  say('結束');beep(660,.4);
+  const s=summary(me.ev);
+  $('#resTitle').textContent=MODES[me.mode].name+' 結果';
+  const box=$('#resStats');box.textContent='';
+  const items={'命中':s.hits,'漏拍':s.misses,'誤拍／答錯':s.errors,'平均反應':s.avg?s.avg+' ms':'—','最快反應':s.best?s.best+' ms':'—'};
+  if(me.score!=='')items['成績']=me.score;
+  for(const k in items){const d=document.createElement('div');d.className='stat';const b=document.createElement('b');b.textContent=items[k];const sp=document.createElement('span');sp.textContent=k;d.append(b,sp);box.append(d);}
+  const tb=$('#resPods');tb.textContent='';
+  const per={};
+  for(const e of me.ev){if(!e.id)continue;const p=per[e.id]||(per[e.id]={hit:0,miss:0,sum:0,n:0});if(e.type==='hit'){p.hit++;if(e.rt>0){p.sum+=e.rt;p.n++;}}else if(e.type==='miss')p.miss++;}
+  addRow(tb,['燈號','命中','漏拍','平均反應'],true);
+  Object.keys(per).sort((a,b)=>a-b).forEach(id=>{const p=per[id];addRow(tb,[id,p.hit,p.miss,p.n?Math.round(p.sum/p.n)+' ms':'—']);});
+  $('#result').hidden=false;
+  saveHist({ts:Date.now(),who:$('#who').value.trim(),mode:MODES[me.mode].name,preset:PRESETS[preset].name,sec:me.elapsed||0,hits:s.hits,misses:s.misses,errors:s.errors,avg:s.avg,best:s.best,score:String(me.score)});
+}
+function addRow(tb,cells,head){
+  const tr=document.createElement('tr');
+  for(const c of cells){const td=document.createElement(head?'th':'td');td.textContent=c;tr.append(td);}
+  tb.append(tr);
+}
+
+/* ---------- 紀錄 ---------- */
+const HKEY='reactionLights.history';
+function loadHist(){try{return JSON.parse(localStorage.getItem(HKEY))||[]}catch(_){return[]}}
+let hist=loadHist();
+function saveHist(h){hist.unshift(h);hist=hist.slice(0,300);try{localStorage.setItem(HKEY,JSON.stringify(hist))}catch(_){}renderHist();}
+function fmt(ts){const d=new Date(ts),p=n=>String(n).padStart(2,'0');return `${d.getMonth()+1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;}
+function renderHist(){
+  const tb=$('#hist');tb.textContent='';
+  if(!hist.length){addRow(tb,['還沒有紀錄']);return;}
+  addRow(tb,['時間','對象','模式','命中','漏拍','平均','成績'],true);
+  hist.slice(0,30).forEach(h=>addRow(tb,[fmt(h.ts),h.who||'—',h.mode,h.hits,h.misses,h.avg?h.avg+' ms':'—',h.score||'—']));
+}
+function exportCsv(){
+  const q=v=>{let s=String(v==null?'':v);if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+  const rows=[['時間','姓名代號','模式','預設','秒數','命中','漏拍','誤拍答錯','平均反應ms','最快反應ms','成績']];
+  hist.forEach(h=>rows.push([new Date(h.ts).toLocaleString('zh-TW'),h.who,h.mode,h.preset,h.sec,h.hits,h.misses,h.errors,h.avg,h.best,h.score]));
+  const blob=new Blob(['﻿'+rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='反應燈紀錄.csv';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+
+/* ---------- 綁定 ---------- */
+$('#start').onclick=start;
+$('#again').onclick=start;
+$('#stop').onclick=()=>halt(run);
+$('#csv').onclick=exportCsv;
+$('#clear').onclick=()=>{if(confirm('確定清除這台裝置上的全部紀錄？')){hist=[];try{localStorage.removeItem(HKEY)}catch(_){}renderHist();}};
+$('#advance').addEventListener('change',syncSetup);
+$('#bright').addEventListener('change',e=>hub.send('B,'+e.target.value));
+$('#renum').onclick=()=>{if(confirm('清除主機記住的燈號順序？清除後請依想要的順序逐一打開各顆燈。')){[...disabled].forEach(id=>setEnabled(id,true));hub.send('R');}};
+let hintText='';
+function setPicking(on){
+  picking=on;if(on)hintText=$('#podHint').textContent;
+  $('#pickBtn').textContent=on?'完成選擇':'選擇要用的燈';$('#pickAll').hidden=!on;
+  $('#podHint').textContent=on?'點圓圈切換「使用／停用」。停用的燈不會亮，也不列入訓練。':hintText;
+  renderPods();
+}
+$('#pickBtn').onclick=()=>{if(!run)setPicking(!picking)};
+$('#pickAll').onclick=()=>[...disabled].forEach(id=>setEnabled(id,true));
+buildSetup();renderHist();
+if(location.hostname.endsWith('github.io')){
+  const sc=document.createElement('script');
+  sc.src='https://mattsue1003.github.io/oth-report-button/report.js';sc.dataset.site='反應燈訓練';sc.dataset.label='錯誤／建議';sc.defer=true;
+  sc.onload=()=>setTimeout(()=>{
+    const host=document.querySelector('[data-oth-report]');if(!host||!host.shadowRoot)return;
+    const st=document.createElement('style');
+    st.textContent='.fab{width:34px;height:34px;padding:0;gap:0;justify-content:center;font-size:0;opacity:.6;white-space:nowrap;transition:opacity .2s}.fab:hover,.fab:focus-visible{opacity:1;width:auto;padding:0 12px;gap:6px;font-size:12.5px}.fab svg{width:15px;height:15px}';
+    host.shadowRoot.appendChild(st);
+  },300);
+  document.body.append(sc);
+}
+</script>
+</body>
+</html>
