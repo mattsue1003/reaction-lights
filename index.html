@@ -61,7 +61,7 @@ th{color:var(--mute);font-weight:400}
   <div id="pods" class="pods"></div>
   <p id="podHint" class="hint"></p>
   <pre id="bleLog" hidden style="max-height:130px;overflow:auto;font-size:12px;color:var(--mute);background:#0c0f15;border:1px solid var(--line);border-radius:9px;padding:8px;margin:8px 0;white-space:pre-wrap"></pre>
-  <div class="row"><button class="btn" id="bleAdd" hidden>＋ 連接一顆 BlazePod</button><button class="btn ghost" id="pickBtn">選擇要用的燈</button><button class="btn ghost" id="pickAll" hidden>全部啟用</button></div>
+  <div class="row"><button class="btn" id="bleAdd" hidden>＋ 連接一顆 BlazePod</button><button class="btn ghost" id="bleScan" hidden>改用掃描方式</button><button class="btn ghost" id="bleCopy" hidden>複製紀錄</button><button class="btn ghost" id="pickBtn">選擇要用的燈</button><button class="btn ghost" id="pickAll" hidden>全部啟用</button></div>
   <div id="simBar" class="row" hidden style="margin-top:10px">
     <label style="display:flex;gap:6px;align-items:center">模擬燈數
       <select id="simN" style="width:70px;margin:0"><option>2</option><option>3</option><option>4</option><option selected>6</option><option>8</option></select></label>
@@ -256,7 +256,7 @@ function makeBle(){
     st.textContent=list.length?`藍牙直連：${n}／${list.length} 顆`:'藍牙直連：尚未連接';st.className='status '+(n?'ok':'bad');
   };
   const idOf=p=>list.indexOf(p)+1;
-  const log=t=>{const el=$('#bleLog');el.hidden=false;el.textContent+=new Date().toTimeString().slice(0,8)+' '+t+'\n';el.scrollTop=el.scrollHeight;};
+  const log=t=>{const el=$('#bleLog');if(el.hidden){el.hidden=false;$('#bleCopy').hidden=false;el.textContent=navigator.userAgent.replace(/^Mozilla\/5\.0 /,'')+'\n';}el.textContent+=new Date().toTimeString().slice(0,8)+' '+t+'\n';el.scrollTop=el.scrollHeight;};
   const clr=p=>{const s=p.st;p.st=null;if(s)clearTimeout(s.to);return s;};
   function write(p,rgb,tapOff){
     if(!up(p))return;
@@ -302,10 +302,15 @@ function makeBle(){
     log(`選了「${dev.name||'未命名'}」`);
     if(list.some(p=>p.dev.id===dev.id))throw new Error('這顆燈已經連過了。');
     if(!dev.watchAdvertisements)throw new Error('請先在 Chrome 網址列輸入 chrome://flags/#enable-experimental-web-platform-features，設為 Enabled 後重新啟動 Chrome。');
-    const mfr=await new Promise((res,rej)=>{
+    let mfr;
+    try{mfr=await watchFor(dev);}
+    catch(e){pending=dev;$('#bleScan').hidden=false;throw new Error((e.message||e)+'\n\n可以按「改用掃描方式」再試一次。');}
+    await finish(dev,mfr);
+  }
+  const watchFor=dev=>new Promise((res,rej)=>{
       const ac=new AbortController();
       let seen=0;
-      const to=setTimeout(()=>{ac.abort();rej(new Error(seen?`收到 ${seen} 次廣播，但裡面沒有可用的廠商資料。`:'20 秒內沒收到這顆燈的廣播，請拍一下喚醒它再試。'));},20000);
+      const to=setTimeout(()=>{ac.abort();rej(new Error(seen?`收到 ${seen} 次廣播，但裡面沒有可用的廠商資料。`:'12 秒內沒收到這顆燈的廣播。'));},12000);
       dev.addEventListener('advertisementreceived',e=>{
         seen++;
         const d=e.manufacturerData&&e.manufacturerData.get(CID);
@@ -314,7 +319,31 @@ function makeBle(){
       });
       log('等這顆燈的廣播…');
       dev.watchAdvertisements({signal:ac.signal}).catch(e=>{clearTimeout(to);rej(e);});
-    });
+  });
+  /* 備用方式：有些電腦上 watchAdvertisements 收不到廣播，改用整體掃描取得廠商資料，再對回剛才選的那顆燈 */
+  let pending=null;
+  async function scanAdd(){
+    const dev=pending;
+    if(!dev)throw new Error('請先按「連接一顆 BlazePod」選一顆燈。');
+    if(!navigator.bluetooth.requestLEScan)throw new Error('這個瀏覽器沒有藍牙掃描功能（requestLEScan）。');
+    const found=new Map();
+    const on=e=>{const d=e.manufacturerData&&e.manufacturerData.get(CID);if(d&&d.byteLength>=5)found.set(e.device.id,d);};
+    navigator.bluetooth.addEventListener('advertisementreceived',on);
+    let scan;
+    try{
+      scan=await navigator.bluetooth.requestLEScan({acceptAllAdvertisements:true,keepRepeatedDevices:true});
+      log('掃描 6 秒，請拍一下那顆燈…');
+      await new Promise(r=>setTimeout(r,6000));
+    }finally{navigator.bluetooth.removeEventListener('advertisementreceived',on);if(scan)scan.stop();}
+    const fresh=[...found].filter(([id])=>!list.some(p=>p.dev.id===id));
+    log(`掃到 ${found.size} 顆 BlazePod（${fresh.length} 顆還沒連）`);
+    let mfr=found.get(dev.id);
+    if(!mfr&&fresh.length===1){mfr=fresh[0][1];log('對不上裝置代號，但只剩一顆沒連，就用它的資料');}
+    if(!mfr)throw new Error(found.size?'掃到燈了，但對不上剛才選的那顆。請只留要連的那顆醒著（其他放回充電座）再試。':'沒掃到任何 BlazePod 的廣播。');
+    pending=null;$('#bleScan').hidden=true;
+    await finish(dev,mfr);
+  }
+  async function finish(dev,mfr){
     const p={dev,auth:bleAuth(mfr),col:null,st:null,off:false,q:Promise.resolve()};
     list.push(p);
     dev.addEventListener('gattserverdisconnected',()=>{p.col=null;clr(p);push();if(!p.off&&!p.adding)relink(p);});
@@ -348,7 +377,7 @@ function makeBle(){
     else if(cmd==='R'){for(const p of list.splice(0)){p.off=true;try{p.dev.gatt.disconnect()}catch(_){}}push();}
   }
   push();
-  return {send,add,log};
+  return {send,add,scanAdd,log};
 }
 
 let sim=null,hub;
@@ -371,6 +400,16 @@ if(SIM){
     const b=$('#bleAdd');b.disabled=true;b.textContent='連線中…';
     try{await hub.add();}catch(e){if(e.name!=='NotFoundError'){hub.log('✗ '+(e.message||e));alert(e.message||String(e));}}
     b.disabled=false;b.textContent='＋ 連接一顆 BlazePod';
+  };
+  $('#bleScan').onclick=async()=>{
+    const b=$('#bleScan');b.disabled=true;
+    try{await hub.scanAdd();}catch(e){hub.log('✗ '+(e.message||e));alert(e.message||String(e));}
+    b.disabled=false;
+  };
+  $('#bleCopy').onclick=async()=>{
+    const t=$('#bleLog').textContent;
+    try{await navigator.clipboard.writeText(t);$('#bleCopy').textContent='已複製';}catch(_){prompt('請全選複製：',t);}
+    setTimeout(()=>$('#bleCopy').textContent='複製紀錄',1500);
   };
 }else{
   hub=makeWs();

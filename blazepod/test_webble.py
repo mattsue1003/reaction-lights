@@ -50,6 +50,7 @@ MOCK = r"""
       getPrimaryService: async () => ({getCharacteristic: async u => chars[u.slice(0, 8)]}),
     };
     dev.watchAdvertisements = async () => {
+      if (dev.mute) return;      // 模擬某些電腦收不到單一裝置的廣播
       setTimeout(() => {
         const e = new Event('advertisementreceived');
         e.manufacturerData = new Map(!dev.allowMfr ? [] : [[CID, new DataView(new Uint8Array([0x5a, 1, 0xde, 0xad, 0xbe, 0xef]).buffer)]]);
@@ -58,10 +59,19 @@ MOCK = r"""
     };
     return dev;
   }
-  Object.defineProperty(navigator, 'bluetooth', {configurable: true, value: {
+  const bt = new EventTarget();
+  bt.requestLEScan = async () => {
+    setTimeout(() => window.__ble.devs.forEach(d => {
+      const e = new Event('advertisementreceived'); e.device = d;
+      e.manufacturerData = new Map([[CID, new DataView(new Uint8Array([0x5a, 1, 0xde, 0xad, 0xbe, 0xef]).buffer)]]);
+      bt.dispatchEvent(e);
+    }), 200);
+    return {stop() {}};
+  };
+  Object.defineProperty(navigator, 'bluetooth', {configurable: true, value: Object.assign(bt, {
     // 和真的 Chrome 一樣：沒宣告 optionalManufacturerData 就拿不到廠商資料
-    requestDevice: async o => { const d = makeDev(++window.__ble.next); d.allowMfr = (o.optionalManufacturerData || []).includes(CID); d.failFirst = window.__ble.failNext || 0; window.__ble.failNext = 0; window.__ble.devs.push(d); return d; },
-  }});
+    requestDevice: async o => { const d = makeDev(++window.__ble.next); d.allowMfr = (o.optionalManufacturerData || []).includes(CID); d.failFirst = window.__ble.failNext || 0; window.__ble.failNext = 0; d.mute = !!window.__ble.muteNext; window.__ble.muteNext = false; window.__ble.devs.push(d); return d; },
+  })});
 })();
 """
 
@@ -100,6 +110,14 @@ def main() -> int:
         check(page.evaluate("__ble.devs.every(d=>d.authed)"), "每顆都送出正確的解鎖碼")
         check(page.evaluate("__ble.devs[0].writes[0].join()") == "56,0,0", "連上時閃綠燈（依亮度 120 縮放、綠藍紅順序）")
 
+        page.evaluate("__ble.muteNext = true")
+        fails_before = len(fails)
+        page.get_by_role("button", name="連接一顆 BlazePod").click()
+        page.wait_for_selector("#bleScan:not([hidden])", timeout=20000)
+        del fails[fails_before:]          # 這裡跳出提示訊息是預期的
+        page.get_by_role("button", name="改用掃描方式").click()
+        page.wait_for_function("document.querySelectorAll('.pod:not(.offline)').length===5", timeout=15000)
+        check("5 號燈已連線" in page.inner_text("#bleLog") and page.locator("#bleScan").is_hidden(), "收不到單顆廣播時，可改用掃描方式連上")
         page.evaluate("__ble.autoTap = true")
         page.fill("#dur", "10"); page.fill("#gapMin", "0.1"); page.fill("#gapMax", "0.2")
         page.get_by_role("button", name="開始").click()
@@ -120,7 +138,7 @@ def main() -> int:
         page.locator("#pod2").dispatch_event("pointerdown")
         page.get_by_role("button", name="完成選擇").click()
         page.wait_for_function("!__ble.devs[1].gatt.connected", timeout=5000)
-        check("3 顆在線（停用 1 顆）" in page.inner_text("#podCount"), "停用 2 號燈後中斷它的藍牙連線")
+        check("4 顆在線（停用 1 顆）" in page.inner_text("#podCount"), "停用 2 號燈後中斷它的藍牙連線")
         page.get_by_role("button", name="選擇要用的燈").click()
         page.locator("#pod2").dispatch_event("pointerdown")
         page.get_by_role("button", name="完成選擇").click()
@@ -129,7 +147,7 @@ def main() -> int:
 
         page.evaluate("__ble.devs[0].gatt.disconnect()")
         page.wait_for_function("__ble.devs[0].connects===2 && __ble.devs[0].authed", timeout=8000)
-        page.wait_for_function("document.querySelector('#status').textContent.includes('4／4')", timeout=5000)
+        page.wait_for_function("document.querySelector('#status').textContent.includes('5／5')", timeout=5000)
         check(True, "意外斷線後自動重連")
         page.evaluate("localStorage.clear()")
         browser.close()
