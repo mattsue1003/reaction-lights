@@ -63,6 +63,7 @@
 ## 平板直接連 BlazePod（不需要 Mac）
 
 控制網頁網址加上 `?ble`，就由這台裝置的瀏覽器自己用藍牙連燈。
+線上版：<https://mattsue1003.github.io/reaction-lights/?ble>（不加 `?ble` 是模擬試玩）。
 
 - **可用**：Android 的 Chrome、電腦版 Chrome／Edge。**不可用**：iPhone／iPad 上的任何瀏覽器（包含 Chrome），因為 iOS 的瀏覽器都沒有網頁藍牙。
 - **網址必須是 https 或 localhost**，否則瀏覽器不給用藍牙。
