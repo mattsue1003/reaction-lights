@@ -45,7 +45,7 @@ MOCK = r"""
     };
     dev.gatt = {
       connected: false,
-      connect: async () => { dev.gatt.connected = true; dev.authed = false; dev.connects++; return dev.gatt; },
+      connect: async () => { if (dev.failFirst-- > 0) throw new Error('GATT error 133'); dev.gatt.connected = true; dev.authed = false; dev.connects++; return dev.gatt; },
       disconnect: () => { if (dev.gatt.connected) { dev.gatt.connected = false; dev.dispatchEvent(new Event('gattserverdisconnected')); } },
       getPrimaryService: async () => ({getCharacteristic: async u => chars[u.slice(0, 8)]}),
     };
@@ -60,7 +60,7 @@ MOCK = r"""
   }
   Object.defineProperty(navigator, 'bluetooth', {configurable: true, value: {
     // 和真的 Chrome 一樣：沒宣告 optionalManufacturerData 就拿不到廠商資料
-    requestDevice: async o => { const d = makeDev(++window.__ble.next); d.allowMfr = (o.optionalManufacturerData || []).includes(CID); window.__ble.devs.push(d); return d; },
+    requestDevice: async o => { const d = makeDev(++window.__ble.next); d.allowMfr = (o.optionalManufacturerData || []).includes(CID); d.failFirst = window.__ble.failNext || 0; window.__ble.failNext = 0; window.__ble.devs.push(d); return d; },
   }});
 })();
 """
@@ -93,6 +93,10 @@ def main() -> int:
             page.get_by_role("button", name="連接一顆 BlazePod").click()
             page.wait_for_function(f"document.querySelectorAll('.pod:not(.offline)').length==={n}", timeout=5000)
         check("3／3" in page.inner_text("#status"), "連上 3 顆，狀態顯示 3／3")
+        page.evaluate("__ble.failNext = 2")
+        page.get_by_role("button", name="連接一顆 BlazePod").click()
+        page.wait_for_function("document.querySelectorAll('.pod:not(.offline)').length===4", timeout=15000)
+        check("沒連上，2 秒後重試" in page.inner_text("#bleLog") and "4 號燈已連線" in page.inner_text("#bleLog"), "前兩次連線失敗的燈會自動重試並連上")
         check(page.evaluate("__ble.devs.every(d=>d.authed)"), "每顆都送出正確的解鎖碼")
         check(page.evaluate("__ble.devs[0].writes[0].join()") == "56,0,0", "連上時閃綠燈（依亮度 120 縮放、綠藍紅順序）")
 
@@ -116,7 +120,7 @@ def main() -> int:
         page.locator("#pod2").dispatch_event("pointerdown")
         page.get_by_role("button", name="完成選擇").click()
         page.wait_for_function("!__ble.devs[1].gatt.connected", timeout=5000)
-        check("2 顆在線（停用 1 顆）" in page.inner_text("#podCount"), "停用 2 號燈後中斷它的藍牙連線")
+        check("3 顆在線（停用 1 顆）" in page.inner_text("#podCount"), "停用 2 號燈後中斷它的藍牙連線")
         page.get_by_role("button", name="選擇要用的燈").click()
         page.locator("#pod2").dispatch_event("pointerdown")
         page.get_by_role("button", name="完成選擇").click()
@@ -125,7 +129,7 @@ def main() -> int:
 
         page.evaluate("__ble.devs[0].gatt.disconnect()")
         page.wait_for_function("__ble.devs[0].connects===2 && __ble.devs[0].authed", timeout=8000)
-        page.wait_for_function("document.querySelector('#status').textContent.includes('3／3')", timeout=5000)
+        page.wait_for_function("document.querySelector('#status').textContent.includes('4／4')", timeout=5000)
         check(True, "意外斷線後自動重連")
         page.evaluate("localStorage.clear()")
         browser.close()

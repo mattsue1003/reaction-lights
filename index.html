@@ -317,8 +317,16 @@ function makeBle(){
     });
     const p={dev,auth:bleAuth(mfr),col:null,st:null,off:false,q:Promise.resolve()};
     list.push(p);
-    dev.addEventListener('gattserverdisconnected',()=>{p.col=null;clr(p);push();if(!p.off)relink(p);});
-    try{await link(p);log(`${idOf(p)} 號燈已連線`);}catch(e){list.splice(list.indexOf(p),1);try{dev.gatt.disconnect()}catch(_){ }push();throw e;}
+    dev.addEventListener('gattserverdisconnected',()=>{p.col=null;clr(p);push();if(!p.off&&!p.adding)relink(p);});
+    try{
+      // 訊號弱或電量低的燈常常第一次連不上，最多試 4 次
+      p.adding=true;
+      for(let i=1;;i++){
+        try{await link(p);break;}
+        catch(e){if(i>=4)throw e;log(`第 ${i} 次沒連上，2 秒後重試…`);try{dev.gatt.disconnect()}catch(_){}await new Promise(r=>setTimeout(r,2000));}
+      }
+      p.adding=false;log(`${idOf(p)} 號燈已連線`);
+    }catch(e){p.off=true;list.splice(list.indexOf(p),1);try{dev.gatt.disconnect()}catch(_){ }push();throw e;}
   }
   function send(str){
     const a=str.split(','),cmd=a[0],n=a.slice(1).map(Number),id=n[0];
